@@ -65,6 +65,7 @@ limitations under the License.
 # 1.36.0 Day files for replay 
 # 1.37.0 Dataframe usage tracking 
 # 1.38.0 Changes to escape char for newer python 
+# 1.39.0 Modify 2 day start cuttoff 
 """
 import glob
 from datetime import datetime, timedelta, timezone, date, time
@@ -125,7 +126,7 @@ __author__      = "Pierre-Simon Mangeard"
 __credits__ = ["Pierre-Simon Mangeard"]
 __email__ = "mangeard@udel.edu"
 # ALARM_VERSION = semver.VersionInfo.parse("1.23.0")
-ALARM_VERSION = "1.38.0"
+ALARM_VERSION = "1.39.0"
 
 pd.options.mode.chained_assignment = None  # default='warn'
 
@@ -1469,6 +1470,7 @@ def main(argv):
             df.loc[dfFuture.index[0]] = dfFuture.iloc[0]
             dfFuture.drop(dfFuture.index[0], inplace=True)
             now = df.index[-1] #TODO rerun starting at first update
+            startdt += timedelta(minutes=1)
             if not isProduction : print(now, " added")  #DEBUG
             if not isProduction : print('df new last 2 , ', df.tail(2)) #DEBUG
 
@@ -1839,6 +1841,8 @@ def main(argv):
                   # df = df.loc[:rerunTime]
                   df.drop(df.loc[rerunTime + timedelta(minutes=1):].index, inplace=True)
                   now = df.index[-1] 
+                  startdt += timedelta(minutes=int(rerunDataMinDelta))
+
                   LastStatus = df.iloc[-2]['Status']
                   if (df.tail(2)['Status'].fillna(0).max()) > 2 :
                      #find latest consecutive non Alert minutes
@@ -1868,7 +1872,8 @@ def main(argv):
             if not isProduction : print('At {0} holding baseline {1}'.format(now,stations.at[stations.first_valid_index(),'BaselineTime']))
 
             # print(df.tail(1)) #DEBUG
-         if not isProduction : print(now) #DEBUG
+         # if not isProduction : print(now) #DEBUG
+         if not isProduction : print(f'Now {now} to begin {startdt}') #DEBUG
          if (0==now.hour) and (0==now.minute) and (dfFuture is None or dfFuture.empty): #TODO Make sure only executes once
          # print(earliestBaselineTime)  #DEBUG
             baselineDayDelta = (now - earliestBaselineTime).total_seconds() / timedelta(days=1).total_seconds()
