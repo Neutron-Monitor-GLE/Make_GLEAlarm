@@ -66,6 +66,7 @@ limitations under the License.
 # 1.37.0 Dataframe usage tracking 
 # 1.38.0 Changes to escape char for newer python 
 # 1.39.0 Modify 2 day start cuttoff 
+# 2.0.0 TraceMalloc flag. Beta release 
 """
 import glob
 from datetime import datetime, timedelta, timezone, date, time
@@ -126,7 +127,7 @@ __author__      = "Pierre-Simon Mangeard"
 __credits__ = ["Pierre-Simon Mangeard"]
 __email__ = "mangeard@udel.edu"
 # ALARM_VERSION = semver.VersionInfo.parse("1.23.0")
-ALARM_VERSION = "1.39.0"
+ALARM_VERSION = "2.0.0"
 
 pd.options.mode.chained_assignment = None  # default='warn'
 
@@ -173,6 +174,7 @@ def main(argv):
    replayStart = date.today() #flag for replay functionality
    dailyDump = False #flag to dump data to file daily
    useReplayDayFile = False #flag to use dayfiles instead of NMDB archive files
+   writeTraceMalloc = False #flag to write tracemalloc info to a csv in working directory
    Ndelay = 3        #Number of minutes of delay
    replayDays = 1
    initHours = 14
@@ -217,9 +219,11 @@ def main(argv):
    strinfo=strinfo+'-l <number of days to replay>\n'
    strinfo=strinfo+'-p (flag for production mailing lists)\n'
    strinfo=strinfo+'-y (flag to use Day files instead of NMDB archive files)\n'
+   strinfo=strinfo+'-t (flag to write tracemalloc info to a csv in working directory)\n'
+   strinfo=strinfo+'-v (print version)\n'
 
    try:
-      opts, args = getopt.getopt(argv,"hn:i:o:g:a:r:dl:py")
+      opts, args = getopt.getopt(argv,"hn:i:o:g:a:r:dl:pytv")
    except getopt.GetoptError:
       print(strinfo)
       sys.exit(2)
@@ -253,6 +257,11 @@ def main(argv):
          isProduction = True #flag to dump data to file daily
       elif opt in ("-y"):
          useReplayDayFile = True #flag to use Day files instead of NMDB archive files
+      elif opt in ("-t"):
+         writeTraceMalloc = True #flag to write tracemalloc info to a csv in working directory
+      elif opt in ("-v"):
+         print('Make_GLEAlarm', ALARM_VERSION)
+         sys.exit(0)
 
    if len(opts) <  1:
       print('For information: Make_GLEAlarm.py -h')
@@ -272,11 +281,12 @@ def main(argv):
       statusMMLists = statusMMListsReplay
       print("Replay Mailing Lists!")
       print(statusMMLists)
-      tracemalloc.start()
-      memBefore, memPeak = tracemalloc.get_traced_memory()
-      needTMHeader = os.path.exists('./TraceMallocReplayLog.csv')
-      fileTMLog = open('./TraceMallocReplayLog.csv', "a")
-      if not needTMHeader : fileTMLog.write("Timestamp, Analysis Time, Tag, After Bytes, Before Bytes, Peak Bytes\n")
+      if writeTraceMalloc: #write memory usage for debugging
+         tracemalloc.start()
+         memBefore, memPeak = tracemalloc.get_traced_memory()
+         needTMHeader = os.path.exists('./TraceMallocReplayLog.csv')
+         fileTMLog = open('./TraceMallocReplayLog.csv', "a")
+         if not needTMHeader : fileTMLog.write("Timestamp, Analysis Time, Tag, After Bytes, Before Bytes, Peak Bytes\n")
       
    elif isProduction :
       statusMMLists = statusMMListsProd
@@ -285,11 +295,12 @@ def main(argv):
 
    else:
       statusMMLists = statusMMListsDev
-      tracemalloc.start()
-      memBefore, memPeak = tracemalloc.get_traced_memory()
-      needTMHeader = os.path.exists('./TraceMallocLog.csv')
-      fileTMLog = open('./TraceMallocLog.csv', "a")
-      if not needTMHeader : fileTMLog.write("Timestamp, Analysis Time, Tag, After Bytes, Before Bytes, Peak Bytes\n")
+      if writeTraceMalloc: #write memory usage for debugging
+         tracemalloc.start()
+         memBefore, memPeak = tracemalloc.get_traced_memory()
+         needTMHeader = os.path.exists('./TraceMallocLog.csv')
+         fileTMLog = open('./TraceMallocLog.csv', "a")
+         if not needTMHeader : fileTMLog.write("Timestamp, Analysis Time, Tag, After Bytes, Before Bytes, Peak Bytes\n")
 
    if isReplay:
       now=datetime(year=replayStart.year, month=replayStart.month, day=replayStart.day, hour=initHours, minute=0, second=0, tzinfo=timezone.utc) #set to beginning of replay
@@ -741,7 +752,7 @@ def main(argv):
    if not isProduction : print(df)  #DEBUG
    if not isProduction : print(df.info(verbose=True, show_counts=True))  #DEBUG
    # sys.exit()  #DEBUG
-   if not isProduction : 
+   if writeTraceMalloc and not isProduction : 
       memAfter, memPeak = tracemalloc.get_traced_memory()
       # fileTMLog.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')},{now.strftime('%Y-%m-%dT%H:%M:%SZ')},init,{memAfter},{memBefore},{memPeak},{df.memory_usage(deep=True).sum()}\n")
       fileTMLog.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')},{now.strftime('%Y-%m-%dT%H:%M:%SZ')},init,{memAfter},{memBefore},{memPeak},{df.memory_usage(deep=True).sum()},{archive_data.memory_usage(deep=True).sum()},{new_archive_data.memory_usage(deep=True).sum()}\n")
@@ -1345,8 +1356,9 @@ def main(argv):
             if now > replayEnd:
                print("NO ARCHIVE DATA LEFT") #DEBUG
                print(df.info(verbose=True, show_counts=True))  #DEBUG
-               tracemalloc.stop()
-               fileTMLog.close()
+               if writeTraceMalloc: #write memory usage for debugging
+                  tracemalloc.stop()
+                  fileTMLog.close()
                break #ends the while loop
             else:
                monthRowSkip=1
@@ -1485,7 +1497,7 @@ def main(argv):
             # print(df.info(verbose=True, show_counts=True))  #DEBUG
             # dfgle=df.loc[startdt:]
             dfgle=df[df.index > startdt]
-            if not isProduction : memBefore, memPeak = tracemalloc.get_traced_memory()
+            if writeTraceMalloc and not isProduction : memBefore, memPeak = tracemalloc.get_traced_memory()
             # dfgle=df#.copy(deep=True)
             # print(dfgle.info(verbose=True, show_counts=True))  #DEBUG
             # print(list(dfgle.filter(regex='.+Tb?$').columns))  #DEBUG
@@ -1535,16 +1547,17 @@ def main(argv):
             dfgle.to_sql(name='GLEAlarm', con=cnx,if_exists='replace')
             cnx.close()
             if not isProduction :
-               memAfter, memPeak = tracemalloc.get_traced_memory()
+               if writeTraceMalloc: memAfter, memPeak = tracemalloc.get_traced_memory()
                # del dfgle
                dfgle.drop(dfgle.index, inplace = True)
                gc.collect()
-               print (memBefore, " bytes before, now: ", memAfter)
-               if (30==now.minute) :
-                  # fileTMLog.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')},{now.strftime('%Y-%m-%dT%H:%M:%SZ')},dfgle,{memAfter},{memBefore},{memPeak},{df.memory_usage(deep=True).sum()},{archive_data.memory_usage(deep=True).sum()},{new_archive_data.memory_usage(deep=True).sum()},{dfFuture.memory_usage(deep=True).sum()},{dfst.memory_usage(deep=True).sum()}\n")
-                  fileTMLog.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')},{now.strftime('%Y-%m-%dT%H:%M:%SZ')},dfgle,{memAfter},{memBefore},{memPeak},{df.memory_usage(deep=True).sum()},{archive_data.memory_usage(deep=True).sum()},{new_archive_data.memory_usage(deep=True).sum()},{dfFuture.memory_usage(deep=True).sum()}\n")
-               else :
-                  fileTMLog.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')},{now.strftime('%Y-%m-%dT%H:%M:%SZ')},dfgle,{memAfter},{memBefore},{memPeak}\n")
+               if writeTraceMalloc:
+                  print (memBefore, " bytes before, now: ", memAfter)
+                  if (30==now.minute) :
+                     # fileTMLog.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')},{now.strftime('%Y-%m-%dT%H:%M:%SZ')},dfgle,{memAfter},{memBefore},{memPeak},{df.memory_usage(deep=True).sum()},{archive_data.memory_usage(deep=True).sum()},{new_archive_data.memory_usage(deep=True).sum()},{dfFuture.memory_usage(deep=True).sum()},{dfst.memory_usage(deep=True).sum()}\n")
+                     fileTMLog.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')},{now.strftime('%Y-%m-%dT%H:%M:%SZ')},dfgle,{memAfter},{memBefore},{memPeak},{df.memory_usage(deep=True).sum()},{archive_data.memory_usage(deep=True).sum()},{new_archive_data.memory_usage(deep=True).sum()},{dfFuture.memory_usage(deep=True).sum()}\n")
+                  else :
+                     fileTMLog.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')},{now.strftime('%Y-%m-%dT%H:%M:%SZ')},dfgle,{memAfter},{memBefore},{memPeak}\n")
 
             # archive_data = []
             archive_data.drop(archive_data.index, inplace=True)
@@ -1880,7 +1893,7 @@ def main(argv):
 
             # if (now.day==earliestBaselineTime.day): #check if baseline is less than 3 days back
             if (baselineDayDelta < 2): #check if baseline is less than 2 days back
-               if not isProduction : memBefore, memPeak = tracemalloc.get_traced_memory()
+               if writeTraceMalloc and not isProduction : memBefore, memPeak = tracemalloc.get_traced_memory()
                # dfToDel = df
                # df=df.iloc[-((48*60)+1):].copy() #discard history prior to 2 days and current min
                # del dfToDel
@@ -1894,15 +1907,16 @@ def main(argv):
                # del dfgle
                gc.collect()
                if not isProduction :
-                  memAfter, memPeak = tracemalloc.get_traced_memory()
-                  print (memBefore, " bytes before day, now: ", memAfter)
-                  # fileTMLog.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')},{now.strftime('%Y-%m-%dT%H:%M:%SZ')},day,{memAfter},{memBefore},{memPeak},{df.memory_usage(deep=True).sum()}\n")
-                  fileTMLog.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')},{now.strftime('%Y-%m-%dT%H:%M:%SZ')},day,{memAfter},{memBefore},{memPeak},{df.memory_usage(deep=True).sum()},{archive_data.memory_usage(deep=True).sum()},{new_archive_data.memory_usage(deep=True).sum()},{dfFuture.memory_usage(deep=True).sum()}\n")
-                  snap = tracemalloc.take_snapshot()
-                  for stat in snap.statistics('lineno')[:20]:
-                  # for stat in snap.statistics('traceback')[:20]:
-                     frame = stat.traceback[0]
-                     fileTMLog.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')},{now.strftime('%Y-%m-%dT%H:%M:%SZ')},daySt,{frame.filename},{frame.lineno},{stat.size},{stat.count}\n")
+                  if writeTraceMalloc: 
+                     memAfter, memPeak = tracemalloc.get_traced_memory()
+                     print (memBefore, " bytes before day, now: ", memAfter)
+                     # fileTMLog.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')},{now.strftime('%Y-%m-%dT%H:%M:%SZ')},day,{memAfter},{memBefore},{memPeak},{df.memory_usage(deep=True).sum()}\n")
+                     fileTMLog.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')},{now.strftime('%Y-%m-%dT%H:%M:%SZ')},day,{memAfter},{memBefore},{memPeak},{df.memory_usage(deep=True).sum()},{archive_data.memory_usage(deep=True).sum()},{new_archive_data.memory_usage(deep=True).sum()},{dfFuture.memory_usage(deep=True).sum()}\n")
+                     snap = tracemalloc.take_snapshot()
+                     for stat in snap.statistics('lineno')[:20]:
+                     # for stat in snap.statistics('traceback')[:20]:
+                        frame = stat.traceback[0]
+                        fileTMLog.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')},{now.strftime('%Y-%m-%dT%H:%M:%SZ')},daySt,{frame.filename},{frame.lineno},{stat.size},{stat.count}\n")
                   
 
             if dailyDump:
